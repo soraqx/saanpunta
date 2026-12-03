@@ -20,6 +20,46 @@ const SOURCE_FILENAMES = [
   'shapes.geojson',
 ];
 
+export function canonicalTransitSourceFilename(filename) {
+  if (typeof filename !== 'string') return null;
+  const match = filename.match(
+    /^(routes|patterns|boarding-points|shapes)(?: \(\d+\))?\.(json|geojson)$/i,
+  );
+  if (!match) return null;
+  const canonical = `${match[1].toLowerCase()}.${match[2].toLowerCase()}`;
+  return SOURCE_FILENAMES.includes(canonical) ? canonical : null;
+}
+
+export function mapTransitSourceFiles(files) {
+  if (!Array.isArray(files) || files.length !== SOURCE_FILENAMES.length) {
+    throw new Error('Select exactly the four exported source files.');
+  }
+
+  const filesByName = {};
+  for (const file of files) {
+    const canonicalName = canonicalTransitSourceFilename(file?.name);
+    if (!canonicalName) {
+      throw new Error(`Unexpected source filename: ${file?.name ?? '(unnamed)'}.`);
+    }
+    if (Object.prototype.hasOwnProperty.call(filesByName, canonicalName)) {
+      throw new Error(
+        `Ambiguous file selection: more than one file maps to ${canonicalName}. Select only one copy.`,
+      );
+    }
+    filesByName[canonicalName] = file;
+  }
+
+  const missingFiles = SOURCE_FILENAMES.filter(
+    (filename) => !Object.prototype.hasOwnProperty.call(filesByName, filename),
+  );
+  if (missingFiles.length > 0) {
+    throw new Error(
+      `Select all four source files. Missing: ${missingFiles.join(', ')}.`,
+    );
+  }
+  return filesByName;
+}
+
 export function createEmptyTransitDataset() {
   return {
     routes: [],

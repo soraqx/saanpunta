@@ -2,8 +2,10 @@
 
 Convex is the published transit-data store. JSON and GeoJSON remain portable
 import/export formats; they are not silently loaded as a fallback when Convex
-is missing or unavailable. The frontend only issues public reads. All writes in
-this workflow use internal functions through the Convex CLI.
+is missing or unavailable. The commuter frontend only issues public reads. All
+writes use internal functions through the Convex CLI; the local authoring page
+uses a loopback-only Vite bridge for an explicitly reviewed development-draft
+save.
 
 ## Data model and publication
 
@@ -54,11 +56,11 @@ these queries only; there are no client-callable write functions.
    npx convex dev
    ```
 
-3. If prompted to choose a deployment, select **Start without an account**
-   (local deployment). Keep this command running; it syncs the backend functions
-   and schema to the local development backend and generates the browser-safe
-   `VITE_CONVEX_URL` in the Vite environment file. Convex local deployments
-   are a beta development feature and are not production hosting.
+3. If prompted to choose a deployment, select the intended development
+   deployment. For an existing personal Convex project, select its development
+   deployment; do not select Production. Keep this command running so it syncs
+   backend functions and schema to that development deployment and writes the
+   browser-safe `VITE_CONVEX_URL` to the Vite environment file.
 4. In a second terminal, run:
 
    ```powershell
@@ -87,6 +89,47 @@ this draft or any record with `evidence: "test"`.
 
 The illustrative file is a format fixture only. Never copy it into production
 or change its evidence to make it publishable.
+
+### Save and preview from the local authoring page
+
+The authoring page can open a four-file editor export, edit the in-memory
+dataset, save the selected route direction as a development draft, and load the
+stored result in a read-only preview. Start or keep the Convex CLI connected to
+the intended development deployment, then run in a second terminal:
+
+```powershell
+npm.cmd run authoring
+```
+
+Open `http://127.0.0.1:5173/tools/authoring.html`. In `.env.local`,
+`CONVEX_DEPLOYMENT` must identify that deployment with the `dev:` prefix, and
+`VITE_CONVEX_URL` must be its matching browser URL
+(`https://<deployment>.convex.cloud`). The authoring bridge checks both values
+before every prepare, save, and preview operation. It is unavailable unless
+they match. Do not copy deployment credentials into `VITE_*` variables.
+
+Use **Open route files** to load the four local files, make the desired edits,
+then select a route and direction and choose **Save development draft**. The
+bridge converts the current in-memory files and validates them using the
+importer contract. Review conversion warnings and all shared-pattern effects;
+explicitly confirm if other patterns are listed. The internal
+`savePreparedPackage` mutation rechecks those effects inside the same
+transaction that writes, so a change since review rejects the save without
+partial writes. Imports update stable external IDs and remain drafts. No
+publication occurs.
+
+Choose **Preview saved draft** to query the actual stored development draft by
+its pattern external ID. The preview is read-only and does not replace or
+discard the local editable copy. Return to editing to continue from that
+in-memory copy; subsequent edits are clearly marked as not yet saved to Convex.
+Use **Download backup** separately when you also want a local four-file
+JSON/GeoJSON backup.
+
+The Vite bridge and all authoring write endpoints are registered only by the
+development server and are excluded from production builds. They do not expose
+drafts through public queries or put privileged credentials in browser code.
+The standalone `transit:convert`, `transit:validate`, and restricted
+`transit:import` CLI workflow remains available.
 
 ## Import package format
 
@@ -253,10 +296,10 @@ the command with `--prod` during development.
   set the Vercel Production `VITE_CONVEX_URL` to that deployment; then deploy
   the frontend. Preview remains isolated or unavailable.
 
-No Convex account, deployment, environment variable, production data, or
-dashboard setting is configured by this repository change. The frontend has no
-write credential or admin UI. The older Leaflet authoring page still exports
-portable static JSON/GeoJSON, but does not write to Convex.
+The frontend has no write credential, public write mutation, or admin UI. The
+local Leaflet authoring page can save only to a matching development deployment
+through its local Vite bridge; it cannot write from a production build.
+JSON/GeoJSON remain portable import/export formats.
 
 Official references:
 

@@ -1,14 +1,18 @@
 # First-route authoring workflow
 
-The local editor is a maintainer tool, not an access-controlled page. It has no
-account, network write access, or repository write access.
+The local editor is a maintainer tool, not an access-controlled page. The
+browser has no Convex credentials or direct write operations. When saving a
+development draft, it sends the current in-memory source files to a
+loopback-only Vite development bridge, which converts and validates the package
+and invokes an internal Convex function through the CLI. This is a local
+development workflow, not an authentication boundary.
 
 ## Start the editor
 
 From the repository root, run:
 
 ```powershell
-npm run authoring
+npm.cmd run authoring
 ```
 
 Open `http://127.0.0.1:5173/tools/authoring.html` if it does not open
@@ -78,20 +82,49 @@ one selected boarding-point marker. The move modes end after one map click.
 Each directional pattern has its own shape; draw the return direction
 independently rather than reversing an outbound shape.
 
-## Export, import, and preview
+## Open, save, and preview
 
-**Export four source files** downloads `routes.json`, `patterns.json`,
-`boarding-points.json`, and `shapes.geojson`. Downloads are not saved to the
-repository. Keep the four files together. Import them with **Import and
-validate**; invalid files leave the current editing session unchanged, and
-replacing an existing session asks for confirmation.
+Choose **Open route files** to select the four exported source files. The
+editor reads the selected local files in the browser; it does not fetch files
+from Convex. Accepts the canonical filenames and harmless browser download
+suffixes such as `routes (1).json`. Selecting two files of the same type is
+ambiguous and rejected. Invalid files leave the current editing session
+unchanged, and replacing an existing session asks for confirmation.
 
-After review, you may copy the exported files into `public/data/transit/` in
-the repository, replacing that four-file source dataset as a set. This keeps a
-portable source copy; the commuter app reads published records from Convex, not
-these static files. To convert one selected direction for Convex, follow
-[the conversion and draft-review steps](./convex-transit-data.md#convert-a-local-editor-export).
-The converter accepts explicit file paths and does not change the source files.
+**Download backup** downloads the current four-file JSON/GeoJSON source set to
+your computer. Downloads are not saved to the repository. Saving a development
+draft does not create or imply a downloaded backup.
+
+Choose **Save development draft** to convert and validate the currently edited
+in-memory dataset for the selected route and direction. Review conversion
+warnings and the list of other patterns that share records. If any other
+patterns are listed, explicitly confirm those effects before saving. A save
+updates the matching stable external IDs as drafts; it does not publish. If the
+shared-pattern impact changes after review, the save is rejected and must be
+prepared and reviewed again. Shared boarding-point records are updated by
+external ID, so every pattern using those records is included in the impact
+review and may be returned to draft.
+
+After a successful save, the editor shows the saved pattern ID and time. Further
+local edits are marked as not yet saved to Convex. **Preview saved draft** loads
+the stored development data into a read-only view within the authoring page.
+Switching back to editing preserves the in-memory local copy and its unsaved
+edits; the stored preview is not a preview of that local copy.
+
+To use this workflow, configure `.env.local` with a matching development
+deployment and browser-safe `VITE_CONVEX_URL`, then start the editor as above.
+Draft save and preview operations are disabled unless `CONVEX_DEPLOYMENT` has
+the `dev:` prefix and the frontend URL matches that deployment's
+`<deployment>.convex.cloud` host. The Vite bridge is registered only during
+local development and is excluded from production builds. See [the Convex
+transit data workflow](./convex-transit-data.md) for setup and CLI details.
+
+The four-file exports remain portable JSON/GeoJSON source files. You may keep
+an archival copy in `public/data/transit/` if needed, but the commuter app
+reads published records from Convex and does not use these files as an
+automatic fallback. The standalone
+[conversion and draft-review workflow](./convex-transit-data.md#convert-a-local-editor-export)
+also remains available for explicit file paths and does not modify source files.
 
 To preview the commuter app:
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   importTransitPackage,
+  inspectTransitImportImpact,
   previewDraftTransitPattern,
   publishTransitPattern,
 } from "../convex/transitImportCore.js";
@@ -188,6 +189,79 @@ test("internal draft preview returns shape and boarding points in explicit order
   await assert.rejects(
     previewDraftTransitPattern(db, "missing-pattern"),
     /was not found/,
+  );
+});
+
+test("import impact preview identifies shared published patterns without writing", async () => {
+  const db = new MemoryDatabase();
+  const firstPackage = verifiedPackage();
+  await importTransitPackage(db, firstPackage);
+  await publishTransitPattern(db, firstPackage.pattern.externalId);
+
+  const secondPackage = verifiedPackage();
+  secondPackage.pattern.externalId = "second-pattern";
+  secondPackage.pattern.headsign = "Second illustrative direction";
+  secondPackage.pattern.shapeExternalId = "second-shape";
+  secondPackage.shape.externalId = "second-shape";
+  const writesBeforePreview = db.writeCount;
+
+  const impact = await inspectTransitImportImpact(db, secondPackage);
+
+  assert.equal(db.writeCount, writesBeforePreview);
+  assert.deepEqual(impact.affectedPatterns, [
+    {
+      patternExternalId: "test-pattern",
+      headsign: firstPackage.pattern.headsign,
+      publicationStatus: "published",
+      willReturnToDraft: true,
+      sharedRecords: {
+        routeExternalId: "test-route",
+        shapeExternalId: null,
+        boardingPointExternalIds: ["test-terminal", "test-waiting-point"],
+      },
+    },
+  ]);
+});
+
+test("prepared save rejects changed shared-pattern effects before writing", async () => {
+  const db = new MemoryDatabase();
+  const firstPackage = verifiedPackage();
+  await importTransitPackage(db, firstPackage);
+  await publishTransitPattern(db, firstPackage.pattern.externalId);
+
+  const secondPackage = verifiedPackage();
+  secondPackage.pattern.externalId = "second-pattern";
+  secondPackage.pattern.headsign = "Second illustrative direction";
+  secondPackage.pattern.shapeExternalId = "second-shape";
+  secondPackage.shape.externalId = "second-shape";
+  const impact = await inspectTransitImportImpact(db, secondPackage);
+  const expectedAffectedPatterns = impact.affectedPatterns.map(
+    ({ patternExternalId, publicationStatus, sharedRecords }) => ({
+      patternExternalId,
+      publicationStatus,
+      sharedRecords,
+    }),
+  );
+
+  const existingPattern = db.tables
+    .get("patterns")
+    .find((record) => record.externalId === "test-pattern");
+  existingPattern.routeId = "routes:changed";
+  existingPattern.shapeId = "shapes:changed";
+  existingPattern.boardingPoints = [];
+  const writesBeforeSave = db.writeCount;
+
+  await assert.rejects(
+    importTransitPackage(db, secondPackage, { expectedAffectedPatterns }),
+    /effects changed after review/,
+  );
+  assert.equal(db.writeCount, writesBeforeSave);
+  assert.equal(existingPattern.publicationStatus, "published");
+  assert.equal(
+    db.tables.get("patterns").some(
+      (record) => record.externalId === "second-pattern",
+    ),
+    false,
   );
 });
 

@@ -24,49 +24,129 @@ async function upsertDraft(db, table, externalId, fields) {
   return { ...record, _id };
 }
 
-async function demoteDependentPatterns(db, packageValue) {
+async function dependentPatternsForImport(db, packageValue) {
   const { route, pattern, shape, boardingPoints } = packageValue;
   const [existingRoute, existingShape, existingPattern] = await Promise.all([
     findByExternalId(db, "routes", route.externalId),
     findByExternalId(db, "shapes", shape.externalId),
     findByExternalId(db, "patterns", pattern.externalId),
   ]);
-  const existingPointIds = new Set();
+  const existingPointExternalIds = new Map();
   for (const point of boardingPoints) {
     const existing = await findByExternalId(
       db,
       "boardingPoints",
       point.externalId,
     );
-    if (existing) existingPointIds.add(existing._id);
+    if (existing) existingPointExternalIds.set(existing._id, point.externalId);
   }
 
   const routeId = existingRoute?._id;
   const shapeId = existingShape?._id;
-  if (!routeId && !shapeId && existingPointIds.size === 0) return;
+  if (!routeId && !shapeId && existingPointExternalIds.size === 0) return [];
 
-  const dependentPatterns = (await db.query("patterns").collect()).filter(
-    (candidate) =>
-      candidate._id !== existingPattern?._id &&
-      (candidate.routeId === routeId ||
-        candidate.shapeId === shapeId ||
-        candidate.boardingPoints.some((reference) =>
-          existingPointIds.has(reference.pointId),
-        )),
-  );
-  if (dependentPatterns.length > MAX_DEPENDENT_PATTERNS_PER_IMPORT) {
+  const candidates = await db.query("patterns").collect();
+  return candidates.flatMap((candidate) => {
+    if (candidate._id === existingPattern?._id) return [];
+
+    const sharedPointExternalIds = [
+      ...new Set(
+        candidate.boardingPoints
+          .map((reference) =>
+            existingPointExternalIds.get(reference.pointId),
+          )
+          .filter(Boolean),
+      ),
+    ];
+    const sharedRecords = {
+      routeExternalId: candidate.routeId === routeId ? route.externalId : null,
+      shapeExternalId: candidate.shapeId === shapeId ? shape.externalId : null,
+      boardingPointExternalIds: sharedPointExternalIds,
+    };
+    if (
+      !sharedRecords.routeExternalId &&
+      !sharedRecords.shapeExternalId &&
+      sharedPointExternalIds.length === 0
+    ) {
+      return [];
+    }
+
+    return [{ pattern: candidate, sharedRecords }];
+  });
+}
+
+function assertImportImpactWithinLimit(affectedPatterns) {
+  if (affectedPatterns.length > MAX_DEPENDENT_PATTERNS_PER_IMPORT) {
     throw new Error(
-      `Import would affect too many published patterns (${dependentPatterns.length}); split the update into smaller packages.`,
+      `Import would affect too many published patterns (${affectedPatterns.length}); split the update into smaller packages.`,
     );
-  }
-  for (const candidate of dependentPatterns) {
-    await db.patch(candidate._id, { publicationStatus: "draft" });
   }
 }
 
-export async function importTransitPackage(db, packageValue) {
+function normalizeImportImpact(affectedPatterns) {
+  return affectedPatterns
+    .map(({ patternExternalId, publicationStatus, sharedRecords }) => ({
+      patternExternalId,
+      publicationStatus,
+      sharedRecords: {
+        routeExternalId: sharedRecords.routeExternalId,
+        shapeExternalId: sharedRecords.shapeExternalId,
+        boardingPointExternalIds: [
+          ...sharedRecords.boardingPointExternalIds,
+        ].sort(),
+      },
+    }))
+    .sort((left, right) =>
+      left.patternExternalId.localeCompare(right.patternExternalId),
+    );
+}
+
+export async function inspectTransitImportImpact(db, packageValue) {
   const validation = assertValidTransitImport(packageValue);
-  await demoteDependentPatterns(db, packageValue);
+  const affectedPatterns = await dependentPatternsForImport(db, packageValue);
+  assertImportImpactWithinLimit(affectedPatterns);
+  return {
+    warnings: validation.warnings,
+    affectedPatterns: affectedPatterns.map(({ pattern, sharedRecords }) => ({
+      patternExternalId: pattern.externalId,
+      headsign: pattern.headsign,
+      publicationStatus: pattern.publicationStatus,
+      willReturnToDraft: pattern.publicationStatus !== "draft",
+      sharedRecords,
+    })),
+  };
+}
+
+export async function importTransitPackage(
+  db,
+  packageValue,
+  { expectedAffectedPatterns } = {},
+) {
+  const validation = assertValidTransitImport(packageValue);
+  const dependentPatterns = await dependentPatternsForImport(db, packageValue);
+  assertImportImpactWithinLimit(dependentPatterns);
+
+  if (expectedAffectedPatterns !== undefined) {
+    const currentImpact = dependentPatterns.map(
+      ({ pattern, sharedRecords }) => ({
+        patternExternalId: pattern.externalId,
+        publicationStatus: pattern.publicationStatus,
+        sharedRecords,
+      }),
+    );
+    if (
+      JSON.stringify(normalizeImportImpact(expectedAffectedPatterns)) !==
+      JSON.stringify(normalizeImportImpact(currentImpact))
+    ) {
+      throw new Error(
+        "Shared-pattern effects changed after review. Prepare the draft again before saving.",
+      );
+    }
+  }
+
+  for (const { pattern } of dependentPatterns) {
+    await db.patch(pattern._id, { publicationStatus: "draft" });
+  }
   const { route, pattern, shape, boardingPoints } = packageValue;
   const routeRecord = await upsertDraft(db, "routes", route.externalId, {
     name: route.name,

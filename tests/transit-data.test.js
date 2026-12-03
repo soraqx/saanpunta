@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  mapTransitSourceFiles,
   parseTransitFiles,
   serializeTransitFiles,
   validateTransitDataset,
@@ -18,6 +19,27 @@ test('source export and import preserve IDs, geometry, and explicit boarding ord
     [1],
   );
   assert.equal(imported.patterns[0].boardingPoints[0].pointId, 'fixture-terminal');
+});
+
+test('source file selection accepts download suffixes and rejects duplicate file types', () => {
+  const selected = mapTransitSourceFiles([
+    { name: 'routes (1).json' },
+    { name: 'patterns.json' },
+    { name: 'boarding-points.json' },
+    { name: 'shapes.geojson' },
+  ]);
+  assert.ok(selected['routes.json']);
+
+  assert.throws(
+    () =>
+      mapTransitSourceFiles([
+        { name: 'routes.json' },
+        { name: 'routes (1).json' },
+        { name: 'patterns.json' },
+        { name: 'shapes.geojson' },
+      ]),
+    /more than one file maps to routes\.json/,
+  );
 });
 
 test('one boarding point can be referenced by multiple directional patterns', () => {

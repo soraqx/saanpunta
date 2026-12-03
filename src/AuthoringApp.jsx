@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import AuthoringSavedDraftPreview from './AuthoringSavedDraftPreview.jsx';
 import MapCanvas from './components/MapCanvas.jsx';
 import {
   BOARDING_POINT_KINDS,
   VERIFICATION_STATUSES,
   createEmptyTransitDataset,
   createEntityId,
+  mapTransitSourceFiles,
   parseTransitFiles,
   serializeTransitFiles,
   validateTransitDataset,
@@ -27,6 +29,23 @@ function linesToList(value) {
 
 function listToLines(value) {
   return Array.isArray(value) ? value.join('\n') : '';
+}
+
+async function readJsonResponse(response) {
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error(
+      `The local draft service returned an invalid response (HTTP ${response.status}).`,
+    );
+  }
+  if (!response.ok) {
+    throw new Error(
+      result?.error || `The local draft service failed (HTTP ${response.status}).`,
+    );
+  }
+  return result;
 }
 
 function routePattern(dataset, patternId) {
@@ -52,11 +71,27 @@ export default function AuthoringApp() {
   const [importMessage, setImportMessage] = useState('');
   const [importError, setImportError] = useState('');
   const [exportMessage, setExportMessage] = useState('');
+  const [workspaceView, setWorkspaceView] = useState('editing');
+  const [saveState, setSaveState] = useState('idle');
+  const [saveError, setSaveError] = useState('');
+  const [pendingDraftReview, setPendingDraftReview] = useState(null);
+  const [confirmSharedEffects, setConfirmSharedEffects] = useState(false);
+  const [lastSavedDraft, setLastSavedDraft] = useState(null);
+  const [editRevision, setEditRevision] = useState(0);
+  const [storedDraftPreview, setStoredDraftPreview] = useState(null);
+  const [previewState, setPreviewState] = useState('idle');
+  const [previewError, setPreviewError] = useState('');
+  const editRevisionRef = useRef(0);
+  const selectionRef = useRef({ routeId: '', patternId: '' });
 
   const currentRoute = dataset.routes.find(
     (route) => route.id === selectedRouteId,
   );
   const currentPattern = routePattern(dataset, selectedPatternId);
+  selectionRef.current = {
+    routeId: selectedRouteId,
+    patternId: selectedPatternId,
+  };
   const currentFeature = featureForPattern(dataset, currentPattern);
   const patternIdsForRoute = currentRoute?.patternIds ?? [];
   const patternsForRoute = dataset.patterns.filter((pattern) =>
@@ -99,9 +134,26 @@ export default function AuthoringApp() {
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
   }, [dirty]);
 
+  function recordDatasetChange() {
+    const nextRevision = editRevisionRef.current + 1;
+    editRevisionRef.current = nextRevision;
+    setEditRevision(nextRevision);
+  }
+
+  function clearPendingDraftReview() {
+    setPendingDraftReview(null);
+    setConfirmSharedEffects(false);
+    setSaveError('');
+    setSaveState((current) =>
+      current === 'preparing' || current === 'ready' ? 'idle' : current,
+    );
+  }
+
   function markEdited(nextDataset) {
     setDataset(nextDataset);
     setDirty(true);
+    recordDatasetChange();
+    clearPendingDraftReview();
     setExportMessage('');
   }
 
@@ -212,6 +264,7 @@ export default function AuthoringApp() {
     const route = dataset.routes.find((item) => item.id === routeId);
     setSelectedRouteId(routeId);
     setSelectedPatternId(route?.patternIds[0] ?? '');
+    clearPendingDraftReview();
     setSelectedPointId('');
     setSelectedVertexIndex(null);
     setUndoSnapshot(null);
@@ -457,23 +510,13 @@ export default function AuthoringApp() {
     setImportError('');
     setExportMessage('');
     try {
-      const expectedNames = new Set([
-        'routes.json',
-        'patterns.json',
-        'boarding-points.json',
-        'shapes.geojson',
-      ]);
-      if (files.length !== expectedNames.size) {
-        throw new Error('Select exactly the four exported source files.');
-      }
+      const selectedFiles = mapTransitSourceFiles(files);
       const fileContents = Object.fromEntries(
         await Promise.all(
-          files.map(async (file) => {
-            if (!expectedNames.has(file.name)) {
-              throw new Error(`Unexpected source filename: ${file.name}.`);
-            }
-            return [file.name, await file.text()];
-          }),
+          Object.entries(selectedFiles).map(async ([filename, file]) => [
+            filename,
+            await file.text(),
+          ]),
         ),
       );
       const imported = parseTransitFiles(fileContents);
@@ -488,6 +531,8 @@ export default function AuthoringApp() {
       }
       setDataset(imported.dataset);
       setDirty(false);
+      recordDatasetChange();
+      clearPendingDraftReview();
       const firstRoute = imported.dataset.routes[0];
       setSelectedRouteId(firstRoute?.id ?? '');
       setSelectedPatternId(firstRoute?.patternIds[0] ?? '');
@@ -496,7 +541,7 @@ export default function AuthoringApp() {
       setUndoSnapshot(null);
       setInteractionMode('navigate');
       setImportMessage(
-        `Imported and validated four source files. ${imported.warnings.length} review warning(s).`,
+        `Opened and validated four source files. ${imported.warnings.length} review warning(s).`,
       );
     } catch (error) {
       setImportError(error.message);
@@ -523,10 +568,163 @@ export default function AuthoringApp() {
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
       setExportMessage(
-        'Downloaded four source files. Copy them into public/data/transit/ to preview them in the commuter app; this editor did not save them to the repository.',
+        'Downloaded the four source files as a backup. This does not save a draft to Convex.',
       );
     } catch (error) {
       setExportMessage(error.message);
+    }
+  }
+
+  async function prepareDevelopmentDraft() {
+    if (!currentRoute || !currentPattern) {
+      setSaveError('Select a route and its direction before saving a draft.');
+      return;
+    }
+    if (validation.errors.length > 0) {
+      setSaveError('Fix the blocking data errors before preparing a draft.');
+      return;
+    }
+
+    const routeId = selectedRouteId;
+    const patternId = selectedPatternId;
+    const revision = editRevisionRef.current;
+    setSaveState('preparing');
+    setSaveError('');
+    setPendingDraftReview(null);
+    setConfirmSharedEffects(false);
+
+    try {
+      const response = await fetch('/__local/transit/draft-import/prepare', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          routeId,
+          patternId,
+          files: serializeTransitFiles(dataset),
+        }),
+      });
+      const review = await readJsonResponse(response);
+
+      if (
+        editRevisionRef.current !== revision ||
+        selectionRef.current.routeId !== routeId ||
+        selectionRef.current.patternId !== patternId
+      ) {
+        setSaveState('idle');
+        setSaveError(
+          'The editor changed while the draft was being prepared. Review the current selection and prepare it again.',
+        );
+        return;
+      }
+      if (
+        typeof review.token !== 'string' ||
+        !Array.isArray(review.warnings) ||
+        !Array.isArray(review.affectedPatterns)
+      ) {
+        throw new Error('The local draft service returned an invalid review.');
+      }
+
+      setPendingDraftReview({
+        ...review,
+        routeId,
+        patternId,
+        revision,
+      });
+      setSaveState('ready');
+    } catch (error) {
+      setSaveState('idle');
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : 'Could not prepare the development draft.',
+      );
+    }
+  }
+
+  async function confirmDevelopmentDraftSave() {
+    if (!pendingDraftReview) return;
+    if (
+      pendingDraftReview.affectedPatterns.length > 0 &&
+      !confirmSharedEffects
+    ) {
+      setSaveError('Confirm the listed shared-pattern effects before saving.');
+      return;
+    }
+
+    setSaveState('saving');
+    setSaveError('');
+    try {
+      const response = await fetch('/__local/transit/draft-import/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: pendingDraftReview.token,
+          confirmSharedEffects,
+        }),
+      });
+      const result = await readJsonResponse(response);
+      if (
+        result.publicationStatus !== 'draft' ||
+        result.patternExternalId !== pendingDraftReview.patternId ||
+        typeof result.savedAt !== 'string'
+      ) {
+        throw new Error('The local draft service returned an invalid save result.');
+      }
+
+      setLastSavedDraft({
+        routeId: pendingDraftReview.routeId,
+        patternId: result.patternExternalId,
+        revision: pendingDraftReview.revision,
+        savedAt: result.savedAt,
+      });
+      setPendingDraftReview(null);
+      setConfirmSharedEffects(false);
+      setSaveState('idle');
+      setSaveError('');
+      setPreviewState('idle');
+      setPreviewError('');
+    } catch (error) {
+      setPendingDraftReview(null);
+      setConfirmSharedEffects(false);
+      setSaveState('idle');
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : 'Could not save the development draft. Prepare and review it again before retrying.',
+      );
+    }
+  }
+
+  async function previewSavedDraft() {
+    if (!lastSavedDraft) return;
+    setPreviewState('loading');
+    setPreviewError('');
+    const query = new URLSearchParams({
+      patternExternalId: lastSavedDraft.patternId,
+    });
+    try {
+      const response = await fetch(
+        `/__local/transit/draft-preview?${query.toString()}`,
+      );
+      const draft = await readJsonResponse(response);
+      if (
+        draft.pattern?.externalId !== lastSavedDraft.patternId ||
+        draft.pattern.publicationStatus !== 'draft'
+      ) {
+        throw new Error(
+          'The stored pattern is no longer an unpublished development draft.',
+        );
+      }
+      setStoredDraftPreview(draft);
+      setPreviewState('ready');
+      setWorkspaceView('preview');
+    } catch (error) {
+      setPreviewState('error');
+      setPreviewError(
+        error instanceof Error
+          ? error.message
+          : 'Could not load the saved development draft.',
+      );
     }
   }
 
@@ -551,6 +749,12 @@ export default function AuthoringApp() {
     (point) => !orderedPointIds.has(point.id) && point.kind !== 'landmark',
   );
   const importInputId = 'import-transit-files';
+  const selectedDirectionIsSaved = Boolean(
+    lastSavedDraft &&
+      lastSavedDraft.routeId === selectedRouteId &&
+      lastSavedDraft.patternId === selectedPatternId &&
+      lastSavedDraft.revision === editRevision,
+  );
 
   return (
     <div className="authoring-shell">
@@ -563,43 +767,86 @@ export default function AuthoringApp() {
         <section className="page-intro authoring-intro">
           <h1>Map one direction at a time</h1>
           <p>
-            Draw the observed vehicle path, record actual boarding places and
-            their evidence, then export the canonical source files. No road
-            snapping or automatic return path is used.
+            Draw the observed vehicle path and record boarding places and
+            evidence. Save a selected direction to Convex development only
+            after reviewing its conversion warnings and shared-record effects.
           </p>
         </section>
 
         <div className="authoring-actions">
-          <button className="button button-secondary" type="button" onClick={createRoute}>
-            Create route
-          </button>
-          <button
-            className="button button-secondary"
-            type="button"
-            onClick={() => document.getElementById(importInputId)?.click()}
-          >
-            Import and validate
-          </button>
-          <input
-            id={importInputId}
-            type="file"
-            accept=".json,.geojson,application/json,application/geo+json"
-            multiple
-            hidden
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={importDataset}
-          />
-          <button
-            className="button button-primary"
-            type="button"
-            onClick={exportDataset}
-            disabled={validation.errors.length > 0}
-          >
-            Export four source files
-          </button>
+          {workspaceView === 'editing' && (
+            <>
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={createRoute}
+              >
+                Create route
+              </button>
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => document.getElementById(importInputId)?.click()}
+              >
+                Open route files
+              </button>
+              <input
+                id={importInputId}
+                type="file"
+                accept=".json,.geojson,application/json,application/geo+json"
+                multiple
+                hidden
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={importDataset}
+              />
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={exportDataset}
+                disabled={validation.errors.length > 0}
+              >
+                Download backup
+              </button>
+              <button
+                className="button button-primary"
+                type="button"
+                onClick={prepareDevelopmentDraft}
+                disabled={
+                  !currentRoute ||
+                  !currentPattern ||
+                  validation.errors.length > 0 ||
+                  saveState === 'preparing' ||
+                  saveState === 'ready' ||
+                  saveState === 'saving'
+                }
+              >
+                {saveState === 'preparing'
+                  ? 'Preparing draft…'
+                  : 'Save development draft'}
+              </button>
+              {lastSavedDraft && (
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  onClick={previewSavedDraft}
+                  disabled={previewState === 'loading'}
+                >
+                  {previewState === 'loading'
+                    ? 'Loading saved draft…'
+                    : 'Preview saved draft'}
+                </button>
+              )}
+            </>
+          )}
           <span className="unsaved-indicator" role="status">
-            {dirty ? 'Unsaved editing session' : 'No unsaved edits'}
+            {saveState === 'saving'
+              ? 'Saving to Convex development…'
+              : !hasSessionData
+                ? 'No route data open'
+                : selectedDirectionIsSaved
+                  ? 'Selected direction saved to Convex'
+                  : 'Changes not yet saved to Convex'}
           </span>
         </div>
 
@@ -618,7 +865,154 @@ export default function AuthoringApp() {
             {exportMessage}
           </p>
         )}
+        {saveError && (
+          <p className="authoring-feedback is-error" role="alert">
+            {saveError}
+          </p>
+        )}
+        {previewError && (
+          <p className="authoring-feedback is-error" role="alert">
+            {previewError}
+          </p>
+        )}
+        {lastSavedDraft && (
+          <p className="authoring-feedback" role="status" aria-live="polite">
+            Saved development draft pattern ID {lastSavedDraft.patternId} at{' '}
+            {new Date(lastSavedDraft.savedAt).toLocaleString()}. This did not
+            download a backup.
+          </p>
+        )}
+        {saveState === 'preparing' && (
+          <p className="authoring-feedback" role="status" aria-live="polite">
+            Converting and checking the selected direction in Convex
+            development. No data has been written.
+          </p>
+        )}
 
+        {pendingDraftReview && workspaceView === 'editing' && (
+          <section
+            className="draft-review-panel"
+            aria-labelledby="draft-review-title"
+          >
+            <h2 id="draft-review-title">Review before saving</h2>
+            <p>
+              This package contains one route direction and its ordered
+              boarding points. Review every warning and affected pattern; this
+              step has not written to Convex.
+            </p>
+            <dl className="draft-review-summary">
+              <div>
+                <dt>Route</dt>
+                <dd>{pendingDraftReview.report.included.route}</dd>
+              </div>
+              <div>
+                <dt>Direction</dt>
+                <dd>{pendingDraftReview.report.included.pattern}</dd>
+              </div>
+              <div>
+                <dt>Shape</dt>
+                <dd>{pendingDraftReview.report.included.shape}</dd>
+              </div>
+              <div>
+                <dt>Ordered boarding visits</dt>
+                <dd>
+                  {pendingDraftReview.report.included.orderedBoardingVisits.join(
+                    ' → ',
+                  ) || 'None'}
+                </dd>
+              </div>
+            </dl>
+
+            <h3>Conversion warnings</h3>
+            {pendingDraftReview.warnings.length > 0 ? (
+              <ul className="draft-review-list is-warning">
+                {pendingDraftReview.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>No conversion warnings.</p>
+            )}
+
+            <h3>Other patterns affected by shared records</h3>
+            {pendingDraftReview.affectedPatterns.length > 0 ? (
+              <ul className="draft-review-list">
+                {pendingDraftReview.affectedPatterns.map((pattern) => {
+                  const sharedRecords = [
+                    pattern.sharedRecords.routeExternalId &&
+                      `route ${pattern.sharedRecords.routeExternalId}`,
+                    pattern.sharedRecords.shapeExternalId &&
+                      `shape ${pattern.sharedRecords.shapeExternalId}`,
+                    pattern.sharedRecords.boardingPointExternalIds.length > 0 &&
+                      `boarding points ${pattern.sharedRecords.boardingPointExternalIds.join(', ')}`,
+                  ].filter(Boolean);
+                  return (
+                    <li key={pattern.patternExternalId}>
+                      <strong>{pattern.patternExternalId}</strong>
+                      {pattern.headsign ? ` · ${pattern.headsign}` : ''} —{' '}
+                      {pattern.willReturnToDraft
+                        ? 'will be returned to draft'
+                        : 'remains draft'}
+                      <span>
+                        Shared records: {sharedRecords.join('; ')}.
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p>No other patterns share records with this import.</p>
+            )}
+
+            {pendingDraftReview.affectedPatterns.length > 0 && (
+              <label className="draft-review-confirmation">
+                <input
+                  type="checkbox"
+                  checked={confirmSharedEffects}
+                  onChange={(event) =>
+                    setConfirmSharedEffects(event.target.checked)
+                  }
+                />
+                <span>
+                  I reviewed these shared-record effects and confirm the
+                  affected patterns may return to draft.
+                </span>
+              </label>
+            )}
+            <div className="draft-review-actions">
+              <button
+                className="button button-primary"
+                type="button"
+                onClick={confirmDevelopmentDraftSave}
+                disabled={
+                  saveState === 'saving' ||
+                  (pendingDraftReview.affectedPatterns.length > 0 &&
+                    !confirmSharedEffects)
+                }
+              >
+                {saveState === 'saving'
+                  ? 'Saving development draft…'
+                  : 'Confirm and save draft'}
+              </button>
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => {
+                  setPendingDraftReview(null);
+                  setConfirmSharedEffects(false);
+                  setSaveState('idle');
+                  setSaveError('');
+                }}
+                disabled={saveState === 'saving'}
+              >
+                Cancel review
+              </button>
+            </div>
+          </section>
+        )}
+
+        {workspaceView === 'editing' ? (
+          <>
         <div className="authoring-layout">
           <section className="authoring-panel" aria-label="Route data editor">
             <section className="editor-section">
@@ -745,6 +1139,7 @@ export default function AuthoringApp() {
                       value={selectedPatternId}
                       onChange={(event) => {
                         setSelectedPatternId(event.target.value);
+                        clearPendingDraftReview();
                         setSelectedVertexIndex(null);
                         setUndoSnapshot(null);
                         setInteractionMode('navigate');
@@ -1143,8 +1538,8 @@ export default function AuthoringApp() {
             <div>
               <h2 id="validation-title">Data checks</h2>
               <p className="section-lead">
-                Errors block export. Warnings need maintainer review but do not
-                rewrite or snap your data.
+                Errors block backup download and draft saving. Warnings need
+                maintainer review but do not rewrite or snap your data.
               </p>
             </div>
             <span className={validation.errors.length ? 'validation-count has-errors' : 'validation-count'}>
@@ -1174,11 +1569,19 @@ export default function AuthoringApp() {
             </p>
           )}
           <p className="export-note">
-            Export downloads four files to your browser. It does not save to
-            this repository; follow the maintainer guide to add them to
-            public/data/transit/.
+            Download backup creates four portable source files in your browser.
+            It is separate from saving the selected direction to Convex
+            development.
           </p>
         </section>
+          </>
+        ) : storedDraftPreview ? (
+          <AuthoringSavedDraftPreview
+            draft={storedDraftPreview}
+            savedAt={lastSavedDraft.savedAt}
+            onBack={() => setWorkspaceView('editing')}
+          />
+        ) : null}
       </main>
     </div>
   );
