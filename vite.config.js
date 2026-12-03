@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
-export default defineConfig(({ command }) => ({
-  base: process.env.VITE_BASE_PATH || (command === 'build' ? '/saanpunta/' : '/'),
+export default defineConfig({
+  base: '/',
   esbuild: {
     jsx: 'automatic',
   },
@@ -11,4 +11,4 @@ export default defineConfig(({ command }) => ({
       input: resolve(process.cwd(), 'index.html'),
     },
   },
-}));
+});

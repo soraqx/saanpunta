@@ -55,6 +55,17 @@ The shared scale is `2, 4, 8, 12, 16, 24, 40, 64, 96, 144px`, exposed as `--spac
 
 ## Static deployment
 
-Vite builds static assets for GitHub Pages. Production defaults to the `/saanpunta/` repository base path; `VITE_BASE_PATH` can override it. The initial production JavaScript bundle is kept separate from map tiles, which are fetched only for the map viewport.
+Vite builds static assets for Vercel and emits the production site to `dist/`.
+The app is served from the domain root (`/`); do not set a GitHub Pages
+repository subpath. No client-side router or Vercel rewrite is required. The
+Vercel project should use the Vite framework preset, `npm run build`, and
+`dist` as its output directory. The initial production JavaScript bundle is
+kept separate from map tiles, which are fetched only for the map viewport.
 
-Pending integrations include surveyed production transit records, journey matching, evidence-backed fare information, an external place-search provider, report-form URLs, and GitHub Actions validation/deployment.
+The frontend is independent of Convex. Convex is planned but not installed or
+configured; the existing static JSON and GeoJSON transit data continues to
+load from `public/data/transit/`.
+
+Pending integrations include Convex, surveyed production transit records,
+journey matching, evidence-backed fare information, an external place-search
+provider, and report-form URLs.
