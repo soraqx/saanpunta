@@ -121,6 +121,78 @@ export async function importTransitPackage(db, packageValue) {
   };
 }
 
+export async function previewDraftTransitPattern(db, patternExternalId) {
+  const pattern = await findByExternalId(db, "patterns", patternExternalId);
+  if (!pattern) {
+    throw new Error(`Pattern "${patternExternalId}" was not found.`);
+  }
+  if (pattern.publicationStatus !== "draft") {
+    throw new Error(`Pattern "${patternExternalId}" is not a draft.`);
+  }
+  const [route, shape] = await Promise.all([
+    db.get(pattern.routeId),
+    db.get(pattern.shapeId),
+  ]);
+  if (!route || !shape) {
+    throw new Error("Draft pattern is missing its route or shape.");
+  }
+  const boardingPoints = [];
+  for (const reference of pattern.boardingPoints) {
+    const point = await db.get(reference.pointId);
+    if (!point) {
+      throw new Error(
+        `Draft pattern references missing boarding point at order ${reference.order}.`,
+      );
+    }
+    boardingPoints.push({
+      externalId: point.externalId,
+      name: point.name,
+      latitude: point.latitude,
+      longitude: point.longitude,
+      kind: point.kind,
+      ...(point.boardingInstructions
+        ? { boardingInstructions: point.boardingInstructions }
+        : {}),
+      sourceRefs: point.sourceRefs,
+      ...(point.observedAt ? { observedAt: point.observedAt } : {}),
+      evidence: point.evidence,
+      publicationStatus: point.publicationStatus,
+      order: reference.order,
+    });
+  }
+  return {
+    route: {
+      externalId: route.externalId,
+      name: route.name,
+      mode: route.mode,
+      ...(route.vehicleClass ? { vehicleClass: route.vehicleClass } : {}),
+      evidence: route.evidence,
+      publicationStatus: route.publicationStatus,
+      sourceRefs: route.sourceRefs,
+      ...(route.verifiedAt ? { verifiedAt: route.verifiedAt } : {}),
+    },
+    pattern: {
+      externalId: pattern.externalId,
+      ...(pattern.directionLabel
+        ? { directionLabel: pattern.directionLabel }
+        : {}),
+      headsign: pattern.headsign,
+      evidence: pattern.evidence,
+      publicationStatus: pattern.publicationStatus,
+      sourceRefs: pattern.sourceRefs,
+      ...(pattern.observedAt ? { observedAt: pattern.observedAt } : {}),
+      ...(pattern.notes ? { notes: pattern.notes } : {}),
+    },
+    shape: {
+      externalId: shape.externalId,
+      type: shape.type,
+      coordinates: shape.coordinates,
+      publicationStatus: shape.publicationStatus,
+    },
+    boardingPoints,
+  };
+}
+
 export async function publishTransitPattern(db, patternExternalId) {
   const pattern = await findByExternalId(db, "patterns", patternExternalId);
   if (!pattern) throw new Error(`Pattern "${patternExternalId}" was not found.`);

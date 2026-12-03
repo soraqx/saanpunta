@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "authoring": "vite --host 127.0.0.1 --open /tools/authoring.html",
+    "transit:convert": "node scripts/convert-transit-export.js",
     "transit:import": "node scripts/import-transit-package.js",
     "transit:validate": "node scripts/import-transit-package.js --validate-only",
     "validate:transit": "node scripts/validate-transit-data.js",

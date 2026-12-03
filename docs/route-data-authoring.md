@@ -86,9 +86,14 @@ repository. Keep the four files together. Import them with **Import and
 validate**; invalid files leave the current editing session unchanged, and
 replacing an existing session asks for confirmation.
 
-After review, copy the exported files into `public/data/transit/` in the
-repository, replacing that four-file dataset as a set. Then preview the
-commuter app:
+After review, you may copy the exported files into `public/data/transit/` in
+the repository, replacing that four-file source dataset as a set. This keeps a
+portable source copy; the commuter app reads published records from Convex, not
+these static files. To convert one selected direction for Convex, follow
+[the conversion and draft-review steps](./convex-transit-data.md#convert-a-local-editor-export).
+The converter accepts explicit file paths and does not change the source files.
+
+To preview the commuter app:
 
 ```powershell
 npm run dev

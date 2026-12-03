@@ -110,6 +110,88 @@ points referenced in order:
 - Package data cannot set publication status; all newly imported or updated
   records become draft.
 
+## Convert a local editor export
+
+The local editor exports four portable source files, while Convex imports one
+route direction per package. Convert the export offline; conversion writes only
+the requested output JSON and never calls Convex. It accepts explicit paths, so
+download suffixes such as `routes (1).json` are supported:
+
+```powershell
+npm.cmd run transit:convert -- `
+  --routes "$env:USERPROFILE\Downloads\routes (1).json" `
+  --patterns "$env:USERPROFILE\Downloads\patterns.json" `
+  --boarding-points "$env:USERPROFILE\Downloads\boarding-points.json" `
+  --shapes "$env:USERPROFILE\Downloads\shapes.geojson" `
+  --route-id "<stable-route-id>" `
+  --pattern-id "<stable-direction-pattern-id>" `
+  --output "$env:USERPROFILE\Downloads\route-import-package.json"
+```
+
+Replace the route and pattern placeholders with the IDs shown in the editor's
+exported files. Conversion validates all four input structures and schema
+versions, selects exactly that route and direction, resolves its shape and
+ordered boarding points, then validates the resulting package with the same
+contract used by the importer. The output must be a different path from every
+source file. Review the printed included/excluded record IDs and every warning;
+the original four files are never modified.
+
+Only unique boarding points referenced by the chosen pattern enter the
+package. Repeated visits remain repeated in the ordered references. Unrelated
+points—including landmarks—are reported as excluded and left in the original
+files. A landmark referenced as a boarding point is a structural error.
+Designated stops are retained unchanged and flagged for maintainer
+confirmation.
+
+Data-quality warnings do not prevent a structurally valid draft package from
+being written. They cover missing sources or observation dates, route
+verification claims without supporting source/date information, and
+designated-stop confirmation. A verified route status maps only to `verified`;
+`unknown` and `in_review` are conservatively represented as `unverified`
+because the Convex evidence enum cannot distinguish those statuses. The editor
+export has no verification status for patterns or boarding points, so these
+always convert as `unverified` and cannot be published without a separate
+review and explicit update.
+
+The current import model cannot store route-level `notes` or non-empty GeoJSON
+shape `properties`; conversion warns and omits these fields from the package.
+They remain in the four source files. The Convex schema is unchanged. The
+editor also has no direction label separate from the destination headsign, so
+conversion does not invent one. These are packaging/model gaps, not reasons to
+change the schema for this workflow.
+
+Validate, import into the active **development** deployment, and inspect its
+draft through an internal-only query:
+
+```powershell
+npm.cmd run transit:validate -- "$env:USERPROFILE\Downloads\route-import-package.json"
+npm.cmd run transit:import -- "$env:USERPROFILE\Downloads\route-import-package.json"
+npx.cmd convex run transitImports:previewDraftPattern '{"patternExternalId":"<stable-direction-pattern-id>"}'
+```
+
+Ensure `npx.cmd convex dev` is running against the intended development
+deployment before import. The preview query returns the route, ordered point
+visits, shape coordinates, sources, evidence, and draft status as JSON. It is
+an internal Convex query invoked from the CLI—not a public or browser-callable
+draft endpoint. Do not use `--prod` for import or preview.
+
+After independent maintainer review, the existing explicit publication command
+is:
+
+```powershell
+npx.cmd convex run transitImports:publishPattern '{"patternExternalId":"<stable-direction-pattern-id>"}'
+```
+
+Publication still requires verified evidence and sources on the route,
+pattern, and boarding points. Since this editor export records verification
+status only at the route level, a converted package alone cannot publish a
+direction. Resolve the conversion warnings and complete independent verification
+first; only then set `pattern.evidence` and the evidence of each referenced
+boarding point to `verified` in the generated package, with supporting sources
+and dates. Re-run validation and import that reviewed package into development
+(it still imports as draft), preview it again, and publish only after that
+review. Never change evidence just to bypass the publication checks.
+
 The validator rejects unsupported values, duplicate IDs, unresolved
 references, invalid coordinates and LineStrings, invalid point order,
 landmarks used as boarding places, and oversized packages. It warns about

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   importTransitPackage,
+  previewDraftTransitPattern,
   publishTransitPattern,
 } from "../convex/transitImportCore.js";
 import {
@@ -166,6 +167,27 @@ test("re-import upserts stable external IDs and retains repeated ordered visits"
     [...db.tables.values()]
       .flat()
       .every((record) => record.publicationStatus === "draft"),
+  );
+});
+
+test("internal draft preview returns shape and boarding points in explicit order", async () => {
+  const db = new MemoryDatabase();
+  await importTransitPackage(db, createTransitImportPackage());
+
+  const preview = await previewDraftTransitPattern(db, "test-pattern");
+  assert.equal(preview.pattern.publicationStatus, "draft");
+  assert.deepEqual(
+    preview.boardingPoints.map((point) => [point.externalId, point.order]),
+    [
+      ["test-terminal", 1],
+      ["test-waiting-point", 2],
+      ["test-terminal", 3],
+    ],
+  );
+  assert.equal(preview.shape.type, "LineString");
+  await assert.rejects(
+    previewDraftTransitPattern(db, "missing-pattern"),
+    /was not found/,
   );
 });
 
