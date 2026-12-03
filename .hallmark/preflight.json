@@ -1,0 +1,18 @@
+{
+  "scanned": "2026-12-03",
+  "findings": {
+    "fonts": "No package.json or frontend source is present; no font stack is established.",
+    "palette": "No DESIGN.md, stylesheet, or design tokens are present.",
+    "motion": "No frontend or motion configuration is present.",
+    "spacing": "No frontend spacing system is present.",
+    "framework": "React with Vite is recorded in PRODUCT.md:9; static GitHub Pages deployment is required."
+  },
+  "preserve": [
+    "Commuter tasks, data-trust constraints, and accessibility requirements from PRODUCT.md:13 and PRODUCT.md:35.",
+    "React with Vite and static GitHub Pages constraints from PRODUCT.md:9.",
+    "Existing Git setup: main tracks origin; leave the local-ahead commit untouched."
+  ],
+  "introduce": [
+    "No screen, dependency, or committed design system in this step; provide theme references for the user to choose before implementation."
+  ]
+}

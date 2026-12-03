@@ -1,0 +1,115 @@
+# First-route authoring workflow
+
+The local editor is a maintainer tool, not an access-controlled page. It has no
+account, network write access, or repository write access.
+
+## Start the editor
+
+From the repository root, run:
+
+```powershell
+npm run authoring
+```
+
+Open `http://127.0.0.1:5173/tools/authoring.html` if it does not open
+automatically. The editor runs locally through Vite. Its HTML entry is not
+included in the production build; this is a build boundary, not a security
+boundary.
+
+## Canonical source files
+
+Edit or replace this complete set in `public/data/transit/`:
+
+- `routes.json`: public-facing service name, mode, vehicle class, directional
+  pattern IDs, verification status, verification date, and source references.
+- `patterns.json`: one independently surveyed direction per record, with its
+  route ID, destination sign/headsign, shape ID, ordered boarding-point
+  references, observation date, notes, and sources.
+- `boarding-points.json`: permanent point IDs, names, latitude/longitude,
+  point kind, optional boarding instructions, observation date, and sources.
+- `shapes.geojson`: GeoJSON FeatureCollection. Each Feature ID is a permanent
+  shape ID; each LineString position is `[longitude, latitude]`.
+
+The metadata JSON files declare `schemaVersion: 1`. Source references are
+human-readable citations or URLs. Dates use `YYYY-MM-DD`. Unknown verification
+status is explicit as `unknown`; other statuses are `unverified`, `in_review`,
+and `verified`.
+
+These four files are the editable source of truth. There is no generated transit
+data copy to maintain: Vite copies them into `dist/` unchanged. Do not edit
+`dist/`; it is generated build output. The current production files are empty
+and contain no real Bulacan route or stop data.
+
+## Draw a direction and record evidence
+
+1. Choose **Create route**. Enter the public-facing name, mode, vehicle class,
+   verification status, and any route source references. Leave facts unknown
+   rather than guessing.
+2. Choose **Add direction**. Enter the destination sign/headsign, observation
+   date, direction notes, and source references for this observation.
+3. Choose **Draw route** and click the map in observed travel order. Each click
+   adds a LineString vertex without snapping or changing its coordinates. Use
+   **Move on map** on a vertex row, then click its new map position. Use **Delete
+   vertex** to remove it. **Undo last geometry edit** restores the previous
+   geometry or point position.
+4. Choose **Place point** and click an observed boarding place. A new point
+   starts unclassified and is not automatically added to the boarding order.
+   Enter its name and kind, observation date, source references, and boarding
+   instructions where useful.
+5. Explicitly add a terminal, designated stop, or informal boarding point to
+   the direction's ordered list. A landmark is a map reference only and cannot
+   be added to that list. Reuse an existing point when the same place serves
+   multiple patterns. Use **Up** and **Down** to set order. To reposition a
+   point marker, select it and choose **Move selected point on map**, then click
+   its new position.
+6. Review all validation errors and warnings. Errors block export. Warnings
+   include missing sources or observation dates, empty boarding lists, and
+   points more than 250 m from the pattern shape. The distance is a review
+   prompt only; it never snaps or rejects a point. Crossing Bulacan's boundary
+   is allowed.
+
+The map has distinct modes: **Navigate** pans/zooms only, **Draw route** adds
+route vertices, **Place point** creates an unclassified marker, **Move selected
+vertex** relocates one selected vertex, and **Move selected point** relocates
+one selected boarding-point marker. The move modes end after one map click.
+Each directional pattern has its own shape; draw the return direction
+independently rather than reversing an outbound shape.
+
+## Export, import, and preview
+
+**Export four source files** downloads `routes.json`, `patterns.json`,
+`boarding-points.json`, and `shapes.geojson`. Downloads are not saved to the
+repository. Keep the four files together. Import them with **Import and
+validate**; invalid files leave the current editing session unchanged, and
+replacing an existing session asks for confirmation.
+
+After review, copy the exported files into `public/data/transit/` in the
+repository, replacing that four-file dataset as a set. Then preview the
+commuter app:
+
+```powershell
+npm run dev
+```
+
+Open `http://127.0.0.1:5173/`. The app loads route metadata from the canonical
+JSON files and fetches `shapes.geojson` only when a route direction is selected.
+Only records with `verificationStatus: "verified"` appear in the commuter map.
+Unverified data remains editable locally but is not presented as a verified
+public service. No route matching, fares, schedules, or transfer planning is
+provided by this workflow.
+
+Before sharing the site, run:
+
+```powershell
+npm run validate:transit
+npm run build
+```
+
+The build validates the same source files and confirms the local authoring
+entry is excluded from production output.
+
+## Test fixtures
+
+The illustrative geometry used by automated tests lives only in
+`tests/fixtures/transit-dataset.js`. It is not imported by the commuter app and
+must never be copied into `public/data/transit/` as real service data.

@@ -1,0 +1,60 @@
+# Design system
+
+## Direction
+
+The home screen uses the selected Almanac visual reference as an Operate surface: a practical task interface for commuters using a phone outdoors. “Saan punta natin?” is the opening headline, not the app name. The restrained palette keeps the search and map readable in bright light; magenta identifies the main action and selected map pins rather than decorating the page.
+
+## Typography
+
+- **Hanken Grotesk 500/600** for headings, controls, and place names.
+- **Newsreader 400/500** for body copy, labels, and explanatory text.
+- **IBM Plex Mono 400/500** for coordinates and other measurements only, with tabular numerals.
+- Fonts load from Google Fonts with system fallbacks. If the network is unavailable, the interface remains usable with the fallback stacks.
+
+## Colors
+
+Colors are defined as OKLCH custom properties in `src/tokens.css`.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--color-paper` | `oklch(84% 0.012 245)` | Cool slate page background |
+| `--color-paper-2` | `oklch(81% 0.012 245)` | Alternate surface and map loading background |
+| `--color-paper-3` | `oklch(77% 0.012 245)` | Deeper paper step |
+| `--color-sheet` | `oklch(93.5% 0.008 245)` | Search and map work surfaces |
+| `--color-ink` | `oklch(16% 0.020 245)` | Primary text and firm rules |
+| `--color-ink-2` | `oklch(24% 0.018 245)` | Body text |
+| `--color-muted` | `oklch(38% 0.016 245)` | Supporting copy |
+| `--color-rule` | `oklch(73% 0.013 240)` | Hairline dividers |
+| `--color-rule-2` | `oklch(32% 0.018 240)` | Map border and firm rules |
+| `--color-accent` | `oklch(45% 0.180 350)` | Primary action and origin pin |
+| `--color-accent-2` | `oklch(37% 0.160 350)` | Active action and destination pin |
+| `--color-focus` | `oklch(46% 0.190 350)` | Visible keyboard focus |
+
+Error and success states use the semantic `--color-error` and `--color-success` tokens. Text and controls retain explicit labels, so state is not conveyed by color alone.
+
+## Spacing and layout
+
+The shared scale is `2, 4, 8, 12, 16, 24, 40, 64, 96, 144px`, exposed as `--space-*` tokens. The home screen uses a compact responsive page gutter, a task-and-map split at wide widths, and a single column on small screens. At 900px and below, the map follows the search form. Search actions and location controls remain at least 44px tall; primary actions are 50px tall and inputs are 50px tall.
+
+## Surfaces and components
+
+- Cool slate page ground with pale sheet surfaces and a 2px ink rule at each work surface.
+- 1px hairlines separate related information. No card shadows, decorative gradients, or rounded card containers; controls use at most a 2px radius.
+- The origin and destination fields share one labeled combobox pattern, with keyboard-operable suggestions and explicit fixture labeling.
+- Primary and secondary actions share control geometry; the primary is filled magenta and the map action is outlined.
+- The commuter map overlays the selected verified directional shape and numbered boarding points when data exists. The route selector and ordered detail list remain available as text; search pins and user position are separate map markers.
+- Focus rings are visible; reduced-motion preferences are honored. The map can be panned by keyboard, with a separate “Set pin at map center” action for selecting a coordinate.
+
+## Map and data boundaries
+
+- **Tiles:** OpenStreetMap standard raster tiles at `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, selected for the initial prototype. Leaflet shows visible OpenStreetMap attribution. Browser caching and referrer behavior are left at their defaults; the app does not prefetch tiles or offer offline basemaps. Tile availability is best-effort and has no SLA. Follow the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) and [copyright attribution](https://www.openstreetmap.org/copyright). `VITE_MAP_TILE_URL` can override the tile URL at build time.
+- **Place search:** no external provider is integrated. The local city and municipality suggestions in `src/data/development-places.js` are development fixtures only and have no coordinates or transit meaning.
+- **Transit source:** `public/data/transit/routes.json`, `patterns.json`, `boarding-points.json`, and `shapes.geojson` are the canonical editable files. Metadata is readable JSON; route shapes are GeoJSON LineStrings in longitude/latitude order. The local editor is `tools/authoring.html` and is not included in production output. `npm run build` validates the canonical files; Vite copies them unchanged to generated `dist/` output.
+- **Transit display:** one loader reads route metadata and fetches the GeoJSON shape only when a verified direction is selected. The map shows verified route geometry and its ordered boarding points. No real Bulacan route records are present yet. If none are available, the map explains that missing mapped data is not evidence that service does not exist. Journey matching, fare data, and service schedules remain unconnected.
+- **Location:** browser permission is requested only after “Use current location” or “Explore map.” The “Explore map” action centers the map after success without changing the origin. Location remains in memory only and is not saved.
+
+## Static deployment
+
+Vite builds static assets for GitHub Pages. Production defaults to the `/saanpunta/` repository base path; `VITE_BASE_PATH` can override it. The initial production JavaScript bundle is kept separate from map tiles, which are fetched only for the map viewport.
+
+Pending integrations include surveyed production transit records, journey matching, evidence-backed fare information, an external place-search provider, report-form URLs, and GitHub Actions validation/deployment.

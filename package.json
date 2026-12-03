@@ -1,0 +1,23 @@
+{
+  "name": "bulacan-commuter-guide",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "authoring": "vite --host 127.0.0.1 --open /tools/authoring.html",
+    "validate:transit": "node scripts/validate-transit-data.js",
+    "prebuild": "npm run validate:transit",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
+  }
+}
