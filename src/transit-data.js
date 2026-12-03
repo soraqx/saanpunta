@@ -182,7 +182,6 @@ export function validateTransitDataset(dataset, { requireShapes = true } = {}) {
       if (pattern.boardingPoints.length === 0) {
         warnings.push(`${path}: no boarding points are recorded.`);
       }
-      const referencedPointIds = new Set();
       pattern.boardingPoints.forEach((reference, referenceIndex) => {
         const referencePath = `${path}.boardingPoints[${referenceIndex}]`;
         if (!isRecord(reference) || !isNonEmptyString(reference.pointId)) {
@@ -194,10 +193,6 @@ export function validateTransitDataset(dataset, { requireShapes = true } = {}) {
             `${referencePath}.order must explicitly match its position (${referenceIndex + 1}).`,
           );
         }
-        if (referencedPointIds.has(reference.pointId)) {
-          errors.push(`${referencePath} duplicates point "${reference.pointId}" in this pattern.`);
-        }
-        referencedPointIds.add(reference.pointId);
       });
     }
     if (pattern.observedAt && !isValidDate(pattern.observedAt)) {

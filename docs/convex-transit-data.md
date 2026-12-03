@@ -1,0 +1,187 @@
+# Convex transit data workflow
+
+Convex is the published transit-data store. JSON and GeoJSON remain portable
+import/export formats; they are not silently loaded as a fallback when Convex
+is missing or unavailable. The frontend only issues public reads. All writes in
+this workflow use internal functions through the Convex CLI.
+
+## Data model and publication
+
+The schema is in `convex/schema.js`:
+
+- `routes`: permanent `externalId`, name, mode, optional vehicle class,
+  publication status, evidence, sources, optional verification date.
+- `patterns`: permanent `externalId`, route document reference, optional
+  direction label, headsign, shape document reference, ordered point
+  occurrences, sources, observation date, notes, publication status, evidence.
+- `boardingPoints`: permanent `externalId`, name, latitude/longitude, kind,
+  optional boarding instructions, sources, observation date, publication
+  status, evidence.
+- `shapes`: permanent `externalId`, GeoJSON LineString coordinates in
+  `[longitude, latitude]` order, and publication status.
+
+Convex `_id` references are internal only. Import/export uses external IDs and
+resolves them to Convex IDs on each import. Pattern point arrays use one record
+per visit with an explicit one-based `order`; the same point ID may occur more
+than once for a loop or be shared by other patterns. Return directions are
+separate patterns and shapes. `landmark` records cannot appear in the boarding
+order.
+
+`publicationStatus` is `draft` or `published`; `evidence` is independently
+`test`, `unverified`, or `verified`. Every import upserts by external ID and
+sets the imported records back to draft, including a re-import. This safely
+requires an explicit review and publication step after edits.
+
+`convex/transit.js` contains only public queries:
+
+- `listPublishedRoutes` returns summaries and never transfers geometry.
+- `getPublishedRouteByExternalId` returns a published route and only its
+  publishable direction summaries.
+- `getPublishedPatternByExternalId` returns the selected published shape and
+  its ordered boarding points.
+
+Each detail query checks publication status and excludes test evidence on the
+requested record and its required dependencies. Draft or test records are not
+made public by knowing their external IDs. The client exposes references to
+these queries only; there are no client-callable write functions.
+
+## Local development and draft inspection
+
+1. Install the project dependencies with `npm install`.
+2. In a terminal at the repository root, run:
+
+   ```powershell
+   npx convex dev
+   ```
+
+3. If prompted to choose a deployment, select **Start without an account**
+   (local deployment). Keep this command running; it syncs the backend functions
+   and schema to the local development backend and generates the browser-safe
+   `VITE_CONVEX_URL` in the Vite environment file. Convex local deployments
+   are a beta development feature and are not production hosting.
+4. In a second terminal, run:
+
+   ```powershell
+   npm run dev
+   ```
+
+   The frontend uses only `VITE_CONVEX_URL`. Convex CLI's
+   `CONVEX_DEPLOYMENT` selects the CLI deployment and must not be used by browser
+   code. `.env.local` and local Convex state are ignored by Git.
+
+To validate and import the conspicuously illustrative, test-only package into
+the selected local deployment:
+
+```powershell
+npm run transit:validate -- docs/examples/transit-import.illustrative.json
+npm run transit:import -- docs/examples/transit-import.illustrative.json
+```
+
+Imports are never automatic. The script validates the package locally and then
+calls the documented `convex run` CLI on the active development deployment.
+The internal mutation validates it again before writing. To inspect the draft,
+use `npx convex data routes`, `npx convex data patterns`,
+`npx convex data boardingPoints`, and `npx convex data shapes`, or open the
+local Convex dashboard. The public commuter map intentionally will not show
+this draft or any record with `evidence: "test"`.
+
+The illustrative file is a format fixture only. Never copy it into production
+or change its evidence to make it publishable.
+
+## Import package format
+
+Use the structure and field names in
+`docs/examples/transit-import.illustrative.json`. A maintainer package contains
+one route, one directional pattern, its LineString shape, and the boarding
+points referenced in order:
+
+- `schemaVersion` is `1`.
+- Each entity has a stable, unique `externalId`.
+- `pattern.routeExternalId` and `pattern.shapeExternalId` reference the route
+  and shape in the package.
+- Each `pattern.boardingPoints` entry contains a `pointExternalId` and explicit
+  contiguous `order`, starting at 1. Repeated point references are allowed at
+  different positions.
+- Point coordinates use named `latitude` and `longitude`; GeoJSON uses
+  `[longitude, latitude]`.
+- Route, pattern, and point records carry `evidence` and `sourceRefs`.
+  `observedAt`, `verifiedAt`, `directionLabel`, `vehicleClass`, notes, and
+  boarding instructions are optional when unknown.
+- Package data cannot set publication status; all newly imported or updated
+  records become draft.
+
+The validator rejects unsupported values, duplicate IDs, unresolved
+references, invalid coordinates and LineStrings, invalid point order,
+landmarks used as boarding places, and oversized packages. It warns about
+segments over 50 km and points more than 250 m from the shape; warnings never
+snap, reorder, clip, or block the route. Routes are not clipped at Bulacan's
+boundary.
+
+The command-line workflow limits a package to 12 KiB so the argument remains
+within Windows process-command limits. A package can contain at most 1,000
+boarding-point records and a shape at most 8,192 positions. The 12 KiB cap is
+well below Convex's 1 MiB per-document, 8,192 array-element, 16 MiB transaction
+write, and 16,000-document transaction limits. The import writes at most 1,003
+documents in one Convex mutation transaction. Invalid input is rejected before
+the first write; Convex mutation transactions are atomic.
+
+Re-importing updates the same table records by external ID and does not create
+duplicates. When a route, shape, or boarding point already used by another
+pattern is re-imported, each dependent pattern is also returned to draft. The
+route, shape, and points remain hidden until explicitly published again, and
+each dependent direction must be reviewed and republished individually. This
+prevents republishing one shared point from silently making another old
+direction public again.
+
+## Explicit publication
+
+After surveying and verifying a real route, update the package's evidence,
+source references, and observation/verification dates as appropriate, then
+import it to the development deployment. Inspect the records and geometry.
+Publication requires verified route, pattern, and boarding-point evidence,
+source references, a valid shape, and at least one boardable ordered point.
+Test evidence can never pass the publication check.
+
+Publish one reviewed direction from the selected development deployment:
+
+```powershell
+npx convex run transitImports:publishPattern '{"patternExternalId":"<stable-pattern-external-id>"}'
+```
+
+That internal mutation validates dependencies and publishes the route,
+pattern, shape, and referenced boarding points in one transaction. Other
+patterns remain unpublished until separately reviewed and published. Never run
+the command with `--prod` during development.
+
+## Vercel environments and deployment order
+
+- **Local:** `npx convex dev` selects the local/development backend and writes
+  the browser-safe URL to the Vite environment file. `npm run dev` uses it.
+- **Vercel Production:** set `VITE_CONVEX_URL` in the Production environment
+  to the production Convex deployment URL. This URL is public client
+  configuration, not a credential. Deploy backend functions before deploying
+  frontend code that depends on them.
+- **Vercel Preview:** leave `VITE_CONVEX_URL` unset until a separate preview
+  backend is configured; the app then keeps its shell and base map and clearly
+  reports transit data unavailable. If preview backend support is later
+  enabled, set Preview to a dedicated non-production Convex deployment, never
+  to Production by default.
+- **Safe release order:** test functions and imports against development; deploy
+  the reviewed backend functions/schema to the Convex production deployment;
+  set the Vercel Production `VITE_CONVEX_URL` to that deployment; then deploy
+  the frontend. Preview remains isolated or unavailable.
+
+No Convex account, deployment, environment variable, production data, or
+dashboard setting is configured by this repository change. The frontend has no
+write credential or admin UI. The older Leaflet authoring page still exports
+portable static JSON/GeoJSON, but does not write to Convex.
+
+Official references:
+
+- [Convex React quickstart](https://docs.convex.dev/quickstart/react)
+- [Convex React deployment URLs](https://docs.convex.dev/client/react/deployment-urls)
+- [Convex schemas](https://docs.convex.dev/database/schemas)
+- [Internal functions](https://docs.convex.dev/functions/internal-functions)
+- [Convex CLI run](https://docs.convex.dev/cli/reference/run)
+- [Convex local deployments](https://docs.convex.dev/cli/local-deployments)
+- [Convex limits](https://docs.convex.dev/production/state/limits)

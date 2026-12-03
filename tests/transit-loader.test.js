@@ -1,65 +1,63 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { loadTransitCatalog, loadTransitShape } from '../src/transit-loader.js';
-import { createTransitFixture } from './fixtures/transit-dataset.js';
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  adaptPatternDetails,
+  adaptPatternSummary,
+  adaptRouteSummary,
+  transitQueries,
+} from "../src/transit-data-access.js";
 
-function response(value) {
-  return {
-    ok: true,
-    json: async () => value,
-  };
-}
-
-test('catalog metadata loads first and verified route geometry loads on selection', async () => {
-  const fixture = createTransitFixture();
-  fixture.routes[0].verificationStatus = 'verified';
-  fixture.routes[0].verifiedAt = '2026-01-20';
-  const files = {
-    'routes.json': { schemaVersion: 1, routes: fixture.routes },
-    'patterns.json': { schemaVersion: 1, patterns: fixture.patterns },
-    'boarding-points.json': {
-      schemaVersion: 1,
-      boardingPoints: fixture.boardingPoints,
+test("Convex summaries adapt to the existing route-detail contract", () => {
+  const route = adaptRouteSummary({
+    externalId: "route-1",
+    name: "Test service",
+    mode: "jeepney",
+    evidence: "verified",
+    sourceRefs: ["Observation"],
+    patternCount: 1,
+  });
+  const pattern = adaptPatternSummary({
+    externalId: "pattern-1",
+    routeExternalId: "route-1",
+    directionLabel: "Outbound",
+    headsign: "Test destination",
+    shapeExternalId: "shape-1",
+    evidence: "verified",
+    sourceRefs: ["Observation"],
+    observedAt: "2026-01-15",
+  });
+  const details = adaptPatternDetails({
+    shape: {
+      externalId: "shape-1",
+      type: "LineString",
+      coordinates: [
+        [120.81, 14.84],
+        [120.82, 14.85],
+      ],
     },
-    'shapes.geojson': fixture.shapes,
-  };
-  const requested = [];
-  const fetchMock = async (url) => {
-    requested.push(url);
-    return response(files[url.slice(url.lastIndexOf('/') + 1)]);
-  };
+    boardingPoints: [
+      {
+        externalId: "point-1",
+        name: "Test terminal",
+        latitude: 14.84,
+        longitude: 120.81,
+        kind: "terminal",
+        order: 1,
+      },
+    ],
+  });
 
-  const catalog = await loadTransitCatalog(fetchMock);
-
-  assert.equal(catalog.routes.length, 1);
-  assert.equal(catalog.patterns.length, 2);
-  assert.equal(catalog.boardingPoints.length, 1);
-  assert.equal(requested.some((url) => url.endsWith('shapes.geojson')), false);
-
-  const shape = await loadTransitShape(
-    'fixture-shape-outbound',
-    catalog,
-    fetchMock,
-  );
-  assert.equal(shape.geometry.coordinates[0][0], 120.81);
-  assert.equal(requested.filter((url) => url.endsWith('shapes.geojson')).length, 1);
+  assert.equal(route.id, "route-1");
+  assert.equal(pattern.routeId, "route-1");
+  assert.equal(details.feature.id, "shape-1");
+  assert.equal(details.boardingPoints[0].id, "point-1");
+  assert.equal(details.boardingPoints[0].order, 1);
 });
 
-test('unverified fixture records are not published in the commuter catalog', async () => {
-  const fixture = createTransitFixture();
-  const files = {
-    'routes.json': { schemaVersion: 1, routes: fixture.routes },
-    'patterns.json': { schemaVersion: 1, patterns: fixture.patterns },
-    'boarding-points.json': {
-      schemaVersion: 1,
-      boardingPoints: fixture.boardingPoints,
-    },
-  };
-  const catalog = await loadTransitCatalog(async (url) =>
-    response(files[url.slice(url.lastIndexOf('/') + 1)]),
-  );
-
-  assert.deepEqual(catalog.routes, []);
-  assert.deepEqual(catalog.patterns, []);
-  assert.deepEqual(catalog.boardingPoints, []);
+test("frontend Convex references contain only public read functions", () => {
+  assert.deepEqual(Object.keys(transitQueries), [
+    "listPublishedRoutes",
+    "getPublishedRouteByExternalId",
+    "getPublishedPatternByExternalId",
+  ]);
 });

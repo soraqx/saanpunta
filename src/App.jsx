@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import MapCanvas from './components/MapCanvas.jsx';
 import PlaceField from './components/PlaceField.jsx';
 import { DEVELOPMENT_PLACES } from './data/development-places.js';
-import { loadTransitCatalog, loadTransitShape } from './transit-loader.js';
 import {
   BULACAN_OVERVIEW_CENTER,
   formatMapPin,
@@ -13,7 +12,16 @@ function formatCoordinates(point) {
   return `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
 }
 
-export default function App() {
+export default function App({
+  transitData = { status: 'unavailable', catalog: null, error: '' },
+  selectedRouteId = '',
+  selectedPatternId = '',
+  onRouteSelect = () => {},
+  onPatternSelect = () => {},
+  fitRouteKey = null,
+  shapeState = { status: 'idle', feature: null, error: '' },
+  onRetry = null,
+}) {
   const mapSectionRef = useRef(null);
   const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
@@ -31,18 +39,6 @@ export default function App() {
   const [mapCenter, setMapCenter] = useState(BULACAN_OVERVIEW_CENTER);
   const [mapStatus, setMapStatus] = useState('loading');
   const [mapRetryKey, setMapRetryKey] = useState(0);
-  const [transitRetryKey, setTransitRetryKey] = useState(0);
-  const [transitData, setTransitData] = useState({
-    status: 'loading',
-    catalog: null,
-    error: '',
-  });
-  const [selectedPatternId, setSelectedPatternId] = useState('');
-  const [shapeState, setShapeState] = useState({
-    status: 'idle',
-    feature: null,
-    error: '',
-  });
 
   const isLocating = locationState.status === 'loading';
   const transitCatalog = transitData.catalog;
@@ -50,63 +46,9 @@ export default function App() {
     (pattern) => pattern.id === selectedPatternId,
   );
   const selectedRoute = transitCatalog?.routes.find(
-    (route) => route.id === selectedPattern?.routeId,
+    (route) => route.id === selectedRouteId,
   );
-  const pointsById = new Map(
-    (transitCatalog?.boardingPoints ?? []).map((point) => [point.id, point]),
-  );
-  const selectedBoardingPoints =
-    selectedPattern?.boardingPoints
-      .map((reference) => ({
-        ...pointsById.get(reference.pointId),
-        order: reference.order,
-      }))
-      .filter((point) => point.id) ?? [];
-
-  useEffect(() => {
-    let active = true;
-    setTransitData({ status: 'loading', catalog: null, error: '' });
-    loadTransitCatalog()
-      .then((catalog) => {
-        if (!active) return;
-        const status = catalog.patterns.length > 0 ? 'ready' : 'empty';
-        setTransitData({ status, catalog, error: '' });
-        setSelectedPatternId(catalog.patterns[0]?.id ?? '');
-      })
-      .catch((error) => {
-        if (!active) return;
-        setTransitData({
-          status: 'error',
-          catalog: null,
-          error: error.message,
-        });
-      });
-    return () => {
-      active = false;
-    };
-  }, [transitRetryKey]);
-
-  useEffect(() => {
-    if (!transitCatalog || !selectedPattern) {
-      setShapeState({ status: 'idle', feature: null, error: '' });
-      return undefined;
-    }
-
-    let active = true;
-    setShapeState({ status: 'loading', feature: null, error: '' });
-    loadTransitShape(selectedPattern.shapeId, transitCatalog)
-      .then((feature) => {
-        if (active) setShapeState({ status: 'ready', feature, error: '' });
-      })
-      .catch((error) => {
-        if (active) {
-          setShapeState({ status: 'error', feature: null, error: error.message });
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [transitCatalog, selectedPattern]);
+  const selectedBoardingPoints = transitCatalog?.boardingPoints ?? [];
 
   function changePlace(field, value) {
     if (field === 'origin') {
@@ -370,16 +312,22 @@ export default function App() {
                   Loading verified route data…
                 </p>
               )}
-              {transitData.status === 'error' && (
+              {(transitData.status === 'error' ||
+                transitData.status === 'unavailable') && (
                 <div className="route-data-message" role="alert">
-                  <p>Verified route data could not be loaded: {transitData.error}</p>
-                  <button
-                    className="text-button"
-                    type="button"
-                    onClick={() => setTransitRetryKey((current) => current + 1)}
-                  >
-                    Retry route data
-                  </button>
+                  <p>
+                    Transit data is unavailable
+                    {transitData.error ? `: ${transitData.error}` : '.'}
+                  </p>
+                  {onRetry && (
+                    <button
+                      className="text-button"
+                      type="button"
+                      onClick={onRetry}
+                    >
+                      Retry connection
+                    </button>
+                  )}
                 </div>
               )}
               {transitData.status === 'empty' && (
@@ -390,26 +338,46 @@ export default function App() {
               )}
               {transitData.status === 'ready' && (
                 <>
+                  <label className="route-select-label" htmlFor="mapped-route">
+                    Select a route
+                  </label>
+                  <select
+                    id="mapped-route"
+                    className="route-select"
+                    value={selectedRouteId}
+                    onChange={(event) => onRouteSelect(event.target.value)}
+                  >
+                    {transitCatalog.routes.map((route) => (
+                      <option key={route.id} value={route.id}>
+                        {route.name}
+                      </option>
+                    ))}
+                  </select>
                   <label className="route-select-label" htmlFor="mapped-pattern">
-                    Select a route and direction
+                    Select a direction
                   </label>
                   <select
                     id="mapped-pattern"
                     className="route-select"
                     value={selectedPatternId}
-                    onChange={(event) => setSelectedPatternId(event.target.value)}
+                    onChange={(event) => onPatternSelect(event.target.value)}
                   >
                     {transitCatalog.patterns.map((pattern) => {
-                      const route = transitCatalog.routes.find(
-                        (candidate) => candidate.id === pattern.routeId,
-                      );
                       return (
                         <option key={pattern.id} value={pattern.id}>
-                          {route.name} — {pattern.headsign}
+                          {pattern.directionLabel
+                            ? `${pattern.directionLabel} — ${pattern.headsign}`
+                            : pattern.headsign}
                         </option>
                       );
                     })}
                   </select>
+                  {transitCatalog.patterns.length === 0 &&
+                    selectedRoute?.patternCount > 0 && (
+                      <p className="route-data-message" role="status">
+                        Loading published directions…
+                      </p>
+                    )}
                   {selectedPattern && selectedRoute && (
                     <div className="route-detail" aria-live="polite">
                       <dl className="route-facts">
@@ -419,7 +387,11 @@ export default function App() {
                         </div>
                         <div>
                           <dt>Direction / destination sign</dt>
-                          <dd>{selectedPattern.headsign}</dd>
+                          <dd>
+                            {selectedPattern.directionLabel
+                              ? `${selectedPattern.directionLabel} — ${selectedPattern.headsign}`
+                              : selectedPattern.headsign}
+                          </dd>
                         </div>
                         <div>
                           <dt>Mode</dt>
@@ -430,8 +402,8 @@ export default function App() {
                           <dd>{selectedRoute.vehicleClass}</dd>
                         </div>
                         <div>
-                          <dt>Verification</dt>
-                          <dd>{selectedRoute.verificationStatus}</dd>
+                          <dt>Evidence</dt>
+                          <dd>{selectedRoute.evidence}</dd>
                         </div>
                         {selectedRoute.verifiedAt && (
                           <div>
@@ -457,7 +429,7 @@ export default function App() {
                       {selectedBoardingPoints.length > 0 ? (
                         <ol className="route-boarding-list">
                           {selectedBoardingPoints.map((point) => (
-                            <li key={point.id}>
+                            <li key={`${point.id}-${point.order}`}>
                               <span className="route-point-name">{point.name}</span>
                               <span className="route-point-kind">
                                 {point.kind.replace(/_/g, ' ')}
@@ -540,7 +512,7 @@ export default function App() {
               onCenterChange={setMapCenter}
               onTileStatus={setMapStatus}
               routeGeometry={shapeState.feature}
-              fitRouteKey={selectedPatternId}
+              fitRouteKey={fitRouteKey}
               boardingPoints={selectedBoardingPoints}
             />
 
@@ -622,7 +594,8 @@ export default function App() {
             <p className="coverage-note">
               {transitData.status === 'ready'
                 ? 'Only verified mapped directions are shown. Areas without a mapped route are not evidence that no service exists.'
-                : transitData.status === 'error'
+                : transitData.status === 'error' ||
+                    transitData.status === 'unavailable'
                   ? 'Verified route data could not be loaded. The blank route layer does not mean that no service exists.'
                   : 'No verified route directions are loaded yet. The blank route layer does not mean that no service exists.'}
             </p>

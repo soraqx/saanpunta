@@ -32,6 +32,16 @@ test('one boarding point can be referenced by multiple directional patterns', ()
   );
 });
 
+test('a loop can visit the same boarding point multiple times in explicit order', () => {
+  const fixture = createTransitFixture();
+  fixture.patterns[0].boardingPoints.push({
+    pointId: 'fixture-terminal',
+    order: 2,
+  });
+
+  assert.deepEqual(validateTransitDataset(fixture).errors, []);
+});
+
 test('invalid imports are rejected before a dataset can replace the editor session', () => {
   const files = serializeTransitFiles(createTransitFixture());
   const shapes = JSON.parse(files['shapes.geojson']);

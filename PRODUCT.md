@@ -8,9 +8,11 @@ web
 
 ## Stack
 
-React with Vite, deployed as a static frontend on Vercel. Convex is planned
-for a future backend integration and is not installed or required by the
-frontend. Transit data in JSON and GeoJSON remains usable without Convex.
+React with Vite, deployed as a static frontend on Vercel, with Convex as the
+planned transit-data backend. The frontend shell and base map remain usable
+without Convex; published transit data is unavailable until a Convex URL and
+deployment are configured. JSON and GeoJSON remain portable import/export
+formats.
 
 ## Users
 
@@ -32,7 +34,7 @@ A practical local public transport navigation app grounded in manually maintaine
 
 Commuters may search by mapped place, landmark, terminal, or stop; some services also pick up at observed informal roadside waiting places. The first release focuses on jeepneys and buses and covers surveyed corridors over time, including complete mapped routes that cross Bulacan's boundary.
 
-The initial dataset is maintained by one person through a local Leaflet-based authoring workflow. The app is a static web app, with search, nearby-point filtering, and direct public transport route matching in the browser. Route metadata is maintained in JSON and geometry in GeoJSON, validated during the production build, and served as static files. Vercel hosts the frontend; Convex is planned but not integrated. Transit browsing must continue to work independently of Convex.
+The initial dataset is maintained by one person. Convex stores transit records; route import packages use readable JSON and GeoJSON and are validated before an internal mutation writes them. The public frontend reads only published records from Convex. Vercel hosts the static frontend; a missing or unavailable Convex deployment must not prevent the shell, location controls, or base map from working.
 
 ## Capabilities and Constraints
 
@@ -45,7 +47,7 @@ The initial dataset is maintained by one person through a local Leaflet-based au
 - Distinguish documented fare policy, calculated fare estimates, and commuter-reported payments. Reports should identify journey segment, vehicle class, passenger category, and observation date where available. Fare aggregates show report counts and recency. Never portray illustrative or unverified information as real-world fact.
 - Every published record supports source references and observation or verification dates. Unknown information stays unknown. Distinguish “not mapped” from “no service exists,” and communicate partial surveyed coverage.
 - Support loading, unmatched place, no match in mapped route data, unsurveyed area, unavailable/denied location, missing fare/service information, network failure, and previously saved data available offline. A missing mapped route must not be presented as proof that no public transport service exists.
-- Load route geometry on demand and keep the initial download small. Serve the app from the deployment domain root and use permanent entity IDs. The canonical files are `public/data/transit/routes.json`, `patterns.json`, `boarding-points.json`, and `shapes.geojson`; build output is generated and must not become a second source of truth. Transit-data offline availability and basemap offline availability are separate capabilities.
+- Load route geometry on demand and keep the initial download small. Serve the app from the deployment domain root and use permanent external entity IDs independent of Convex document IDs. Convex is the published transit-data store; JSON and GeoJSON packages are portable import/export formats. Existing files in `public/data/transit/` are not silently substituted for unavailable Convex data. Transit-data offline availability and basemap offline availability are separate capabilities.
 - Map tile and place-search providers must be selected and documented before integration, with attribution, usage, and caching requirements respected. External forms are used initially; never expose write credentials in the frontend.
 - Transfer planning, richer service-hour/frequency data, installable PWA and deliberate offline downloads, broad crowdsourcing/moderation, research exports, and accounts or synchronized saves are later-phase possibilities, not first-release commitments.
 - Do not imply live vehicle tracking or real-time arrivals.
@@ -56,7 +58,7 @@ The name is undecided. “Saan punta natin?” is the opening headline only. Use
 
 ## Evidence on Hand
 
-The product brief establishes intended behavior and data-trust requirements. The canonical transit source files currently contain no route or boarding-point records; there are no verified routes, fare records, or provider decisions. Test-only illustrative fixtures are not real service data. Do not invent or present sample journeys, fares, or coverage as verified information.
+The product brief establishes intended behavior and data-trust requirements. No verified route dataset or fare records are available. Convex account/deployment setup is user-owned and has not been configured. Test-only illustrative fixtures are not real service data. Do not invent or present sample journeys, fares, or coverage as verified information.
 
 ## Product Principles
 

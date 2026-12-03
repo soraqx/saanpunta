@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "route": {
+    "externalId": "fixture-route-small-loop",
+    "name": "ILLUSTRATIVE ONLY — not a real Bulacan service",
+    "mode": "jeepney",
+    "vehicleClass": "jeepney",
+    "evidence": "test",
+    "sourceRefs": [
+      "Illustrative fixture for format validation; not an observation."
+    ]
+  },
+  "pattern": {
+    "externalId": "fixture-pattern-small-loop",
+    "routeExternalId": "fixture-route-small-loop",
+    "directionLabel": "Illustrative loop",
+    "headsign": "ILLUSTRATIVE — not a real destination sign",
+    "shapeExternalId": "fixture-shape-small-loop",
+    "boardingPoints": [
+      {
+        "pointExternalId": "fixture-point-terminal",
+        "order": 1
+      },
+      {
+        "pointExternalId": "fixture-point-market",
+        "order": 2
+      },
+      {
+        "pointExternalId": "fixture-point-terminal",
+        "order": 3
+      }
+    ],
+    "sourceRefs": [
+      "Illustrative fixture for format validation; not an observation."
+    ],
+    "observedAt": "2026-01-15",
+    "notes": "Example only. The repeated terminal demonstrates an ordered loop visit.",
+    "evidence": "test"
+  },
+  "shape": {
+    "externalId": "fixture-shape-small-loop",
+    "type": "LineString",
+    "coordinates": [
+      [120.81, 14.84],
+      [120.815, 14.845],
+      [120.82, 14.85],
+      [120.81, 14.84]
+    ]
+  },
+  "boardingPoints": [
+    {
+      "externalId": "fixture-point-terminal",
+      "name": "Illustrative terminal — not a real place",
+      "coordinates": {
+        "latitude": 14.84,
+        "longitude": 120.81
+      },
+      "kind": "terminal",
+      "boardingInstructions": "Illustrative note only.",
+      "sourceRefs": [
+        "Illustrative fixture for format validation; not an observation."
+      ],
+      "observedAt": "2026-01-15",
+      "evidence": "test"
+    },
+    {
+      "externalId": "fixture-point-market",
+      "name": "Illustrative roadside waiting point — not a real place",
+      "coordinates": {
+        "latitude": 14.85,
+        "longitude": 120.82
+      },
+      "kind": "informal_boarding_point",
+      "sourceRefs": [
+        "Illustrative fixture for format validation; not an observation."
+      ],
+      "observedAt": "2026-01-15",
+      "evidence": "test"
+    }
+  ]
+}

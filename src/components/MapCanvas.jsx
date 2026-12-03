@@ -53,6 +53,7 @@ export default function MapCanvas({
   const tileLayerRef = useRef(null);
   const markersRef = useRef({});
   const overlayLayerRef = useRef(null);
+  const fittedRouteKeyRef = useRef(null);
   const callbacksRef = useRef({});
 
   callbacksRef.current = {
@@ -160,12 +161,18 @@ export default function MapCanvas({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !fitRouteKey || routeGeometry?.geometry?.coordinates?.length < 2) {
+    if (
+      !map ||
+      !fitRouteKey ||
+      fitRouteKey === fittedRouteKeyRef.current ||
+      routeGeometry?.geometry?.coordinates?.length < 2
+    ) {
       return;
     }
     const bounds = L.geoJSON(routeGeometry).getBounds();
     if (bounds.isValid()) {
       map.fitBounds(bounds.pad(0.12), { maxZoom: 13, animate: false });
+      fittedRouteKeyRef.current = fitRouteKey;
     }
   }, [fitRouteKey, routeGeometry]);
 

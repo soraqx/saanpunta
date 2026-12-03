@@ -16,9 +16,9 @@ automatically. The editor runs locally through Vite. Its HTML entry is not
 included in the production build; this is a build boundary, not a security
 boundary.
 
-## Canonical source files
+## Portable static source files
 
-Edit or replace this complete set in `public/data/transit/`:
+The local map editor exports this complete set in `public/data/transit/`:
 
 - `routes.json`: public-facing service name, mode, vehicle class, directional
   pattern IDs, verification status, verification date, and source references.
@@ -35,10 +35,13 @@ human-readable citations or URLs. Dates use `YYYY-MM-DD`. Unknown verification
 status is explicit as `unknown`; other statuses are `unverified`, `in_review`,
 and `verified`.
 
-These four files are the editable source of truth. There is no generated transit
-data copy to maintain: Vite copies them into `dist/` unchanged. Do not edit
-`dist/`; it is generated build output. The current production files are empty
-and contain no real Bulacan route or stop data.
+These four files are portable JSON/GeoJSON source files for static previews and
+data exchange. The commuter app now reads published transit records from
+Convex; these files are not automatically imported or used as a fallback when
+Convex is unavailable. Do not edit `dist/`; it is generated build output.
+
+For Convex import, publication, development/production separation, and draft
+inspection, use [the Convex transit data workflow](./convex-transit-data.md).
 
 ## Draw a direction and record evidence
 
@@ -91,12 +94,10 @@ commuter app:
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173/`. The app loads route metadata from the canonical
-JSON files and fetches `shapes.geojson` only when a route direction is selected.
-Only records with `verificationStatus: "verified"` appear in the commuter map.
-Unverified data remains editable locally but is not presented as a verified
-public service. No route matching, fares, schedules, or transfer planning is
-provided by this workflow.
+Open `http://127.0.0.1:5173/`. This static-data workflow no longer feeds the commuter map. To display a
+published route, import a JSON/GeoJSON package into the configured Convex
+development deployment and explicitly publish its verified pattern. No route
+matching, fares, schedules, or transfer planning is provided by this workflow.
 
 Before sharing the site, run:
 

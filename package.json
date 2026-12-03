@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "authoring": "vite --host 127.0.0.1 --open /tools/authoring.html",
+    "transit:import": "node scripts/import-transit-package.js",
+    "transit:validate": "node scripts/import-transit-package.js --validate-only",
     "validate:transit": "node scripts/validate-transit-data.js",
     "prebuild": "npm run validate:transit",
     "build": "vite build",
@@ -13,6 +15,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "convex": "^1.51.1",
     "leaflet": "^1.9.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

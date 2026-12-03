@@ -49,8 +49,8 @@ The shared scale is `2, 4, 8, 12, 16, 24, 40, 64, 96, 144px`, exposed as `--spac
 
 - **Tiles:** OpenStreetMap standard raster tiles at `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, selected for the initial prototype. Leaflet shows visible OpenStreetMap attribution. Browser caching and referrer behavior are left at their defaults; the app does not prefetch tiles or offer offline basemaps. Tile availability is best-effort and has no SLA. Follow the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) and [copyright attribution](https://www.openstreetmap.org/copyright). `VITE_MAP_TILE_URL` can override the tile URL at build time.
 - **Place search:** no external provider is integrated. The local city and municipality suggestions in `src/data/development-places.js` are development fixtures only and have no coordinates or transit meaning.
-- **Transit source:** `public/data/transit/routes.json`, `patterns.json`, `boarding-points.json`, and `shapes.geojson` are the canonical editable files. Metadata is readable JSON; route shapes are GeoJSON LineStrings in longitude/latitude order. The local editor is `tools/authoring.html` and is not included in production output. `npm run build` validates the canonical files; Vite copies them unchanged to generated `dist/` output.
-- **Transit display:** one loader reads route metadata and fetches the GeoJSON shape only when a verified direction is selected. The map shows verified route geometry and its ordered boarding points. No real Bulacan route records are present yet. If none are available, the map explains that missing mapped data is not evidence that service does not exist. Journey matching, fare data, and service schedules remain unconnected.
+- **Transit data:** Convex is the published transit-data store. JSON/GeoJSON import packages are validated and upserted through internal Convex CLI mutations; permanent external IDs remain separate from Convex document IDs. The existing `public/data/transit/` files and local `tools/authoring.html` workflow remain portable/static authoring formats and are not a fallback or connected write path. See `docs/convex-transit-data.md`.
+- **Transit display:** a small Convex data-access layer lists published route summaries, fetches the selected route's published direction summaries, then fetches selected geometry and ordered points. Public reads exclude drafts, test evidence, and patterns with unpublished dependencies. The shell and base map remain usable if Convex is not configured or unavailable; the route area reports that state rather than showing fixtures. No real Bulacan route records are present yet. Journey matching, fare data, and service schedules remain unconnected.
 - **Location:** browser permission is requested only after “Use current location” or “Explore map.” The “Explore map” action centers the map after success without changing the origin. Location remains in memory only and is not saved.
 
 ## Static deployment
@@ -62,10 +62,13 @@ Vercel project should use the Vite framework preset, `npm run build`, and
 `dist` as its output directory. The initial production JavaScript bundle is
 kept separate from map tiles, which are fetched only for the map viewport.
 
-The frontend is independent of Convex. Convex is planned but not installed or
-configured; the existing static JSON and GeoJSON transit data continues to
-load from `public/data/transit/`.
+The Vercel frontend uses the browser-safe `VITE_CONVEX_URL`. Convex is not
+configured in this repository; without it, the shell and base map load while
+transit data is explicitly unavailable. `CONVEX_DEPLOYMENT` is CLI configuration
+written locally by Convex, not a frontend variable. Use separate Convex
+development and production deployments. Leave Vercel Preview without a
+production URL until a separate preview backend is configured.
 
-Pending integrations include Convex, surveyed production transit records,
-journey matching, evidence-backed fare information, an external place-search
-provider, and report-form URLs.
+Pending integrations include user-owned Convex deployment setup, surveyed
+production transit records, journey matching, evidence-backed fare information,
+an external place-search provider, and report-form URLs.
